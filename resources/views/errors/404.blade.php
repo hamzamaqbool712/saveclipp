@@ -1,0 +1,1 @@
+@include('errors.illustrated', ['code' => 404, 'title' => 'Page not found', 'message' => 'That page may have moved, expired, or never existed.', 'action' => 'Return home', 'actionUrl' => route('home')])

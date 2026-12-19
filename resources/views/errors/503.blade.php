@@ -1,0 +1,1 @@
+@include('errors.illustrated', ['code' => 503, 'title' => 'Temporarily unavailable', 'message' => 'The service is taking a short break. Please try again shortly.', 'action' => 'Return home', 'actionUrl' => route('home')])

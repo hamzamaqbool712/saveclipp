@@ -1,0 +1,1 @@
+@include('errors.illustrated', ['code' => 500, 'title' => 'We hit a snag', 'message' => 'The request could not be completed. Please try again shortly.', 'action' => 'Try again', 'actionUrl' => url()->current()])

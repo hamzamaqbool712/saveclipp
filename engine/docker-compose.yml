@@ -1,0 +1,21 @@
+services:
+  saveclipp-engine:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - saveclipp-jobs:/var/lib/saveclipp/jobs
+    expose:
+      - "8090"
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    pids_limit: 128
+    mem_limit: 1g
+    cpus: 2
+
+volumes:
+  saveclipp-jobs:

@@ -1,0 +1,8 @@
+{
+    "_warning": "Development-only fixture. Demo credentials must never be enabled in production.",
+    "name": "Demo Admin",
+    "email": "admin@viddownloader.local",
+    "password": "DemoAdmin-2026-Local",
+    "admin_role": "super_admin",
+    "status": "active"
+}

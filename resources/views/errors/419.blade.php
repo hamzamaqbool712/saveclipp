@@ -1,0 +1,1 @@
+@include('errors.illustrated', ['code' => 419, 'title' => 'Page expired', 'message' => 'Your session expired for safety. Refresh the page and try again.', 'action' => 'Refresh page', 'actionUrl' => url()->current()])
