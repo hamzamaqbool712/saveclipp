@@ -691,7 +691,7 @@ window.advancedMediaTool = (config = {}) => ({
         { key: 'finalizing', label: 'Finalizing output' },
     ],
     buttonLabel: config.buttonLabel || 'Process Media',
-    processingLabel: config.processingLabel || 'Processing media…',
+    processingLabel: config.processingLabel || 'Processing media...',
     init() {
         if (this.sourceUrl) this.sourceMode = 'url';
         if (this.sourceUrl) this.scheduleSourceAnalysis(0);
