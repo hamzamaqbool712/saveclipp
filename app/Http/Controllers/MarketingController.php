@@ -332,9 +332,7 @@ class MarketingController extends Controller
                     return false;
                 }
 
-                return $feature->access_mode === 'everyone'
-                    || ($feature->access_mode === 'premium' && $plan->premium_eligible && ! $plan->is_free)
-                    || $feature->access_mode === 'plans';
+                return $this->entitlements->allowsPlan($feature, $plan);
             })
             ->map(fn ($feature): string => $feature->display_label ?: $feature->name)
             ->all();

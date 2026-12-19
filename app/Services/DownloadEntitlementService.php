@@ -6,7 +6,6 @@ use App\Models\DownloadFeature;
 use App\Models\DownloadJob;
 use App\Models\Plan;
 use App\Models\SiteSetting;
-use App\Models\Subscription;
 use App\Models\User;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
@@ -16,8 +15,7 @@ class DownloadEntitlementService
 {
     public const ACCESS_MODES = ['everyone', 'registered', 'premium', 'plans', 'disabled'];
 
-    /** @var Collection<int, Plan>|null */
-    private ?Collection $permissionPlans = null;
+    public function __construct(private readonly SubscriptionEntitlementResolver $subscriptionEntitlements) {}
 
     /**
      * Resolve one feature for the current viewer.
@@ -32,24 +30,9 @@ class DownloadEntitlementService
         }
 
         $plans = $feature->relationLoaded('plans') ? $feature->plans : $feature->plans()->where('is_active', true)->whereNull('archived_at')->get();
-        $activePlans = $this->activePlans($user);
-        $allowed = false;
-
-        if (! $feature->is_enabled || $feature->access_mode === 'disabled') {
-            $allowed = false;
-        } elseif ($feature->access_mode === 'everyone') {
-            $allowed = ! $user || $activePlans->isEmpty() || $activePlans->contains(fn (Plan $plan): bool => $this->planAllowsFeature($feature, $plan, $plans));
-        } elseif ($feature->access_mode === 'registered') {
-            $allowed = $user !== null && ($activePlans->isEmpty() || $activePlans->contains(fn (Plan $plan): bool => $this->planAllowsFeature($feature, $plan, $plans)));
-        } elseif ($feature->access_mode === 'premium') {
-            $allowed = $activePlans->contains(fn (Plan $plan): bool => $plan->premium_eligible && ! $plan->is_free && $this->planAllowsFeature($feature, $plan, $plans));
-        } elseif ($feature->access_mode === 'plans') {
-            $allowed = $activePlans->contains(fn (Plan $plan): bool => $this->planAllowsFeature($feature, $plan, $plans));
-        }
-
-        if ($allowed && $feature->kind === 'resolution' && $user && ! $this->planAllowsResolution($feature, $activePlans)) {
-            $allowed = false;
-        }
+        $allowed = $feature->kind === 'resolution'
+            ? $this->subscriptionEntitlements->allowsResolution($feature, $user, $plans)
+            : $this->subscriptionEntitlements->allows($feature, $user, $plans);
 
         return [
             'key' => $feature->key,
@@ -127,9 +110,7 @@ class DownloadEntitlementService
 
     public function allowsPlan(DownloadFeature $feature, Plan $plan): bool
     {
-        $plans = $feature->relationLoaded('plans') ? $feature->plans : $feature->plans()->where('is_active', true)->whereNull('archived_at')->get();
-
-        return $feature->is_enabled && $feature->access_mode !== 'disabled' && $this->planAllowsFeature($feature, $plan, $plans);
+        return $this->subscriptionEntitlements->allowsPlan($feature, $plan);
     }
 
     /**
@@ -478,101 +459,9 @@ class DownloadEntitlementService
         };
     }
 
-    private function planAllowsResolution(DownloadFeature $feature, Collection $plans): bool
-    {
-        if ($plans->isEmpty()) {
-            return true;
-        }
-
-        $height = (int) $feature->pixel_height;
-
-        return $plans->contains(function (Plan $plan) use ($height): bool {
-            $maximum = $this->qualityHeight((string) ($plan->max_quality ?? ''));
-
-            return $maximum === null || $height <= $maximum;
-        });
-    }
-
-    /**
-     * Resolve a feature for one package, including explicit disabled overrides
-     * and optional inheritance from lower ordered packages.
-     *
-     * @param  Collection<int, Plan>  $directPlans
-     */
-    private function planAllowsFeature(DownloadFeature $feature, Plan $plan, Collection $directPlans, array $visited = []): bool
-    {
-        if (in_array($plan->id, $visited, true)) {
-            return false;
-        }
-
-        $visited[] = $plan->id;
-        $direct = $directPlans->firstWhere('id', $plan->id);
-        if ($direct) {
-            return $direct->pivot?->is_enabled !== false;
-        }
-
-        $baseAccess = match ($feature->access_mode) {
-            'everyone', 'registered' => true,
-            'premium' => $plan->premium_eligible && ! $plan->is_free,
-            default => false,
-        };
-        if ($baseAccess || ! $plan->include_lower_package_features) {
-            return $baseAccess;
-        }
-
-        return $this->permissionPlans()
-            ->filter(fn (Plan $lower): bool => $lower->sort_order < $plan->sort_order)
-            ->sortByDesc('sort_order')
-            ->contains(fn (Plan $lower): bool => $this->planAllowsFeature($feature, $lower, $directPlans, $visited));
-    }
-
-    /**
-     * @param  Collection<int, Plan>  $directPlans
-     * @return Collection<int, Plan>
-     */
     private function eligiblePlans(DownloadFeature $feature, Collection $directPlans): Collection
     {
-        if (in_array($feature->access_mode, ['everyone', 'registered'], true)) {
-            return collect();
-        }
-
-        return $this->permissionPlans()->filter(fn (Plan $plan): bool => $this->planAllowsFeature($feature, $plan, $directPlans))->values();
-    }
-
-    /** @return Collection<int, Plan> */
-    private function permissionPlans(): Collection
-    {
-        return $this->permissionPlans ??= Plan::query()
-            ->where('is_active', true)
-            ->whereNull('archived_at')
-            ->orderBy('sort_order')
-            ->orderBy('id')
-            ->get();
-    }
-
-    private function qualityHeight(string $quality): ?int
-    {
-        if (preg_match('/(\d{3,6})\s*p?/i', $quality, $matches)) {
-            return (int) $matches[1];
-        }
-
-        return match (Str::upper(trim($quality))) {
-            'SD' => 480,
-            'HD' => 720,
-            'FHD' => 1080,
-            '2K' => 1440,
-            '4K' => 2160,
-            '5K' => 2880,
-            '6K' => 3240,
-            '8K' => 4320,
-            '10K' => 5400,
-            '12K' => 6480,
-            '16K' => 8640,
-            '20K' => 10800,
-            '24K' => 12960,
-            '32K' => 17280,
-            default => null,
-        };
+        return $this->subscriptionEntitlements->eligiblePlans($feature, $directPlans);
     }
 
     private function setting(string $key, bool|int|string $default): bool|int|string
@@ -669,13 +558,7 @@ class DownloadEntitlementService
     /** @return Collection<int, Plan> */
     private function activePlans(?User $user): Collection
     {
-        if (! $user || ! Schema::hasTable('subscriptions')) {
-            return collect();
-        }
-
-        return Subscription::query()->with('plan')->where('user_id', $user->id)->whereIn('status', ['active', 'trialing'])->where(function ($query): void {
-            $query->whereNull('current_period_end')->orWhere('current_period_end', '>', now());
-        })->get()->map(fn (Subscription $subscription): ?Plan => $subscription->plan)->filter(fn (?Plan $plan): bool => $plan !== null && $plan->is_active && ! $plan->archived_at)->values();
+        return $this->subscriptionEntitlements->activePlans($user);
     }
 
     /** @return array<string, mixed> */

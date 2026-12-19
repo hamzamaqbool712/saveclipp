@@ -10,9 +10,15 @@ use Illuminate\Validation\ValidationException;
 
 class CustomerSubscriptionService
 {
+    public function __construct(private readonly SubscriptionEntitlementResolver $subscriptionEntitlements) {}
+
     public function changePlan(User $user, Plan $plan, string $billingCycle = 'monthly', bool $complimentary = false): Subscription
     {
         $active = $this->activeSubscription($user);
+        if ($active && $active->plan_id === $plan->id) {
+            return $active;
+        }
+
         $isPaid = (float) ($billingCycle === 'annual' ? $plan->annual_price : $plan->monthly_price) > 0;
         if (! $complimentary && $isPaid) {
             if (! $active || $active->provider !== 'stripe' || ! $active->provider_subscription_id) {
@@ -49,7 +55,10 @@ class CustomerSubscriptionService
 
         $subscription = DB::transaction(function () use ($user, $plan): Subscription {
             $active = $user->subscriptions()
-                ->whereIn('status', ['active', 'trialing', 'past_due'])
+                ->whereIn('status', ['active', 'trialing'])
+                ->where(function ($query): void {
+                    $query->whereNull('current_period_end')->orWhere('current_period_end', '>', now());
+                })
                 ->lockForUpdate()
                 ->latest('id')
                 ->first();
@@ -118,14 +127,6 @@ class CustomerSubscriptionService
 
     public function activeSubscription(User $user): ?Subscription
     {
-        return $user->subscriptions()
-            ->with('plan')
-            ->whereIn('status', ['active', 'trialing'])
-            ->where(function ($query): void {
-                $query->whereNull('current_period_end')
-                    ->orWhere('current_period_end', '>', now());
-            })
-            ->latest('id')
-            ->first();
+        return $this->subscriptionEntitlements->activeSubscription($user);
     }
 }

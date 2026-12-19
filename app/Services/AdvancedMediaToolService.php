@@ -7,7 +7,6 @@ use App\Models\AdvancedMediaJob;
 use App\Models\AdvancedMediaPreset;
 use App\Models\AdvancedMediaTool;
 use App\Models\Plan;
-use App\Models\Subscription;
 use App\Models\User;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -16,11 +15,10 @@ class AdvancedMediaToolService
 {
     private ?bool $cachedSystemEnabled = null;
 
-    /** @var array<string, Collection<int, Plan>> */
-    private array $activePlansCache = [];
-
     /** @var array<string, mixed>|null */
     private ?array $cachedPublicSettings = null;
+
+    public function __construct(private readonly SubscriptionEntitlementResolver $subscriptionEntitlements) {}
 
     /** @return Collection<int, AdvancedMediaTool> */
     public function publicTools(): Collection
@@ -68,19 +66,8 @@ class AdvancedMediaToolService
         if (! $this->systemEnabled() || ! $tool->is_enabled) {
             return false;
         }
-        if ($tool->access_mode === 'everyone') {
-            return true;
-        }
-        if (! $user) {
-            return false;
-        }
 
-        $plans = $this->activePlans($user);
-        if ($tool->access_mode === 'registered') {
-            return true;
-        }
-
-        return $plans->pluck('id')->intersect($tool->plans->pluck('id'))->isNotEmpty();
+        return $this->subscriptionEntitlements->allowsConfiguredAccess($tool->access_mode, $user, $tool->plans);
     }
 
     public function requiredPlan(AdvancedMediaTool $tool): ?Plan
@@ -106,7 +93,7 @@ class AdvancedMediaToolService
     public function presets(?User $user = null): Collection
     {
         return AdvancedMediaDevicePreset::query()->where('is_enabled', true)->orderBy('sort_order')->orderBy('name')->get()->filter(function (AdvancedMediaDevicePreset $preset) use ($user): bool {
-            return ! $user || $preset->plans()->exists() === false || $this->activePlans($user)->pluck('id')->intersect($preset->plans->pluck('id'))->isNotEmpty();
+            return ! $preset->plans()->exists() || $this->subscriptionEntitlements->allowsConfiguredAccess($preset->access_mode, $user, $preset->plans);
         })->values();
     }
 
@@ -148,24 +135,7 @@ class AdvancedMediaToolService
             return false;
         }
 
-        $activePlans = $user ? $this->activePlans($user) : collect();
-        $activePlanIds = $activePlans->pluck('id');
-
-        return $preset->access_mode === 'premium'
-            ? $activePlans->contains(fn (Plan $plan): bool => $plan->premium_eligible && ! $plan->is_free)
-            : $activePlanIds->intersect($preset->plans->pluck('id'))->isNotEmpty();
-    }
-
-    /** @return Collection<int, Plan> */
-    private function activePlans(User $user): Collection
-    {
-        if (isset($this->activePlansCache[$user->getKey()])) {
-            return $this->activePlansCache[$user->getKey()];
-        }
-
-        return $this->activePlansCache[$user->getKey()] = Subscription::query()->with('plan')->where('user_id', $user->id)->whereIn('status', ['active', 'trialing'])->where(function ($query): void {
-            $query->whereNull('current_period_end')->orWhere('current_period_end', '>', now());
-        })->get()->pluck('plan')->filter()->unique('id')->values();
+        return $this->subscriptionEntitlements->allowsConfiguredAccess($preset->access_mode, $user, $preset->plans);
     }
 
     private function systemEnabled(): bool

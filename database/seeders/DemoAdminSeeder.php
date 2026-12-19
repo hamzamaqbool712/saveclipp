@@ -16,20 +16,25 @@ class DemoAdminSeeder extends Seeder
             return;
         }
 
-        $fixturePath = database_path('seeders/fixtures/demo-admin.json');
-        $fixture = json_decode((string) file_get_contents($fixturePath), true, 512, JSON_THROW_ON_ERROR);
+        $email = (string) env('SAVECLIPP_DEMO_ADMIN_EMAIL');
+        $password = (string) env('SAVECLIPP_DEMO_ADMIN_PASSWORD');
+        if ($email === '' || $password === '') {
+            $this->command?->warn('Demo admin seeding skipped; set SAVECLIPP_DEMO_ADMIN_EMAIL and SAVECLIPP_DEMO_ADMIN_PASSWORD to enable it.');
 
-        $user = User::firstOrNew(['email' => $fixture['email']]);
+            return;
+        }
+
+        $user = User::firstOrNew(['email' => $email]);
         $user->forceFill([
-            'name' => $fixture['name'],
+            'name' => (string) env('SAVECLIPP_DEMO_ADMIN_NAME', 'Demo Admin'),
             'email_verified_at' => now(),
             'is_admin' => true,
-            'admin_role' => $fixture['admin_role'],
-            'status' => $fixture['status'],
+            'admin_role' => 'super_admin',
+            'status' => 'active',
         ]);
-        $user->password = Hash::make($fixture['password']);
+        $user->password = Hash::make($password);
         $user->save();
 
-        $this->command?->info("Demo admin ready: {$fixture['email']}");
+        $this->command?->info("Demo admin ready: {$email}");
     }
 }

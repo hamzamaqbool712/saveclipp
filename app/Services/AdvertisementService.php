@@ -46,6 +46,8 @@ class AdvertisementService
         'history' => 'Download history',
     ];
 
+    public function __construct(private readonly SubscriptionEntitlementResolver $subscriptionEntitlements) {}
+
     public function mode(): string
     {
         if (! Schema::hasTable('site_settings')) {
@@ -116,7 +118,7 @@ class AdvertisementService
             return false;
         }
 
-        if ($user?->subscriptions()->with('plan')->where('status', 'active')->latest('id')->get()->contains(fn ($subscription): bool => (bool) $subscription->plan?->ad_free)) {
+        if ((bool) $this->subscriptionEntitlements->activeSubscription($user)?->plan?->ad_free) {
             return false;
         }
 
