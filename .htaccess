@@ -1,0 +1,18 @@
+<IfModule mod_rewrite.c>
+    Options -MultiViews -Indexes
+
+    RewriteEngine On
+
+    # Hostinger shared hosting may point the document root at the repository root.
+    # Keep Laravel's real entry point in public/ while exposing only public assets.
+    RewriteCond %{REQUEST_URI} !^/public(?:/|$) [NC]
+    RewriteCond %{DOCUMENT_ROOT}/public/$1 -f
+    RewriteRule ^(.+)$ public/$1 [L]
+
+    RewriteCond %{REQUEST_URI} ^/public(?:/(.*))?$ [NC]
+    RewriteRule ^public(?:/(.*))?$ /$1 [R=301,L,NE]
+
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^ index.php [L]
+</IfModule>
